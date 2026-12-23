@@ -77,7 +77,7 @@ import java.util.Locale
 private val Bg: Color
     @Composable get() = MaterialTheme.colorScheme.background
 private val CardBg: Color
-    @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
 private val Accent: Color
     @Composable get() = MaterialTheme.colorScheme.primary
 private val Dim: Color
@@ -152,12 +152,12 @@ fun ScaleScreen(vm: ScaleViewModel) {
 
 @Composable
 private fun TopBar(ui: UiState) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(
             Modifier.fillMaxWidth()
                 // 背景铺满透明状态栏区域，内容避让系统栏，避免标题被状态栏遮挡
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         ) {
             Text(
                 "hackqing",
@@ -204,14 +204,15 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostSt
         ActivityResultContracts.RequestPermission()
     ) { }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     ui.liveWeightKg?.let { String.format(Locale.US, "%.2f", it) } ?: "--.--",
-                    color = Accent, fontSize = 64.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 56.sp),
                 )
-                Text("kg (实时)", color = Dim, fontSize = 13.sp)
+                Text("kg (实时)", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
                 if (ui.measuringHeartRate) Text("心率测量中…", color = Color(0xFFFF6B6B), fontSize = 13.sp)
             }
         }

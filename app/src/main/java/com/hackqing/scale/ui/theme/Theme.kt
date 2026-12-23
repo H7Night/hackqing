@@ -3,13 +3,17 @@ package com.hackqing.scale.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 
 // Material 3 baseline seeded from hackqing's accent (green); dynamic color on Android 12+.
 private val LightScheme = lightColorScheme(
@@ -43,5 +47,22 @@ fun HackqingTheme(
         darkTheme -> DarkScheme
         else -> LightScheme
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    val layeredScheme = colorScheme.copy(
+        background = lerp(colorScheme.background, colorScheme.primary, 0.04f),
+        surface = lerp(colorScheme.surface, colorScheme.primary, 0.03f),
+        surfaceContainerLow = lerp(colorScheme.surfaceContainerLow, colorScheme.primaryContainer, 0.06f),
+        surfaceContainer = lerp(colorScheme.surfaceContainer, colorScheme.primaryContainer, 0.10f),
+    )
+    MaterialTheme(
+        colorScheme = layeredScheme,
+        typography = HackqingTypography,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(4.dp),
+            small = RoundedCornerShape(8.dp),
+            medium = RoundedCornerShape(12.dp),
+            large = RoundedCornerShape(16.dp),
+            extraLarge = RoundedCornerShape(28.dp),
+        ),
+        content = content,
+    )
 }
