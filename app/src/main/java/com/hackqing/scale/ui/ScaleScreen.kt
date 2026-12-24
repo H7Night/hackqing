@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -101,13 +102,12 @@ fun ScaleScreen(vm: ScaleViewModel) {
     val ui by vm.ui.collectAsState()
     val context = LocalContext.current
     var showWebDav by remember { mutableStateOf(false) }
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
-    var detailPage by rememberSaveable { mutableStateOf<ScaleDetail?>(null) }
+    var selectedTabIndex by rememberSaveable { mutableStateOf(ScaleTab.Measure.ordinal) }
+    var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
+    val selectedTab = ScaleTab.entries[selectedTabIndex]
     val tabState = rememberSaveableStateHolder()
-    val closeDetail = {
-        detailPage = if (detailPage == ScaleDetail.Diagnostics) ScaleDetail.Settings else null
-    }
-    BackHandler(enabled = detailPage != null, onBack = closeDetail)
+    val closeDiagnostics = { diagnosticsOpen = false }
+    BackHandler(enabled = diagnosticsOpen, onBack = closeDiagnostics)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -156,47 +156,34 @@ fun ScaleScreen(vm: ScaleViewModel) {
         }
     }
 
-    val tabs = listOf(
-        R.string.scale_nav_measure to R.drawable.symbol_monitor_weight,
-        R.string.scale_nav_trends to R.drawable.symbol_show_chart,
-        R.string.scale_nav_history to R.drawable.symbol_history,
-    )
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            val title = when (detailPage) {
-                ScaleDetail.Settings -> R.string.scale_nav_settings
-                ScaleDetail.Diagnostics -> R.string.scale_nav_debug
-                null -> tabs[selectedTab].first
-            }
+            val title = if (diagnosticsOpen) R.string.scale_nav_debug else selectedTab.label
             Row(
                 Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(start = if (detailPage == null) 16.dp else 4.dp, end = 4.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(start = if (diagnosticsOpen) 4.dp else 16.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (detailPage != null) {
-                    IconButton(onClick = closeDetail) {
+                if (diagnosticsOpen) {
+                    IconButton(onClick = closeDiagnostics) {
                         Icon(painterResource(R.drawable.symbol_arrow_back), stringResource(R.string.scale_back))
                     }
                 }
-                Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                if (detailPage == null) {
-                    IconButton(onClick = { detailPage = ScaleDetail.Settings }) {
-                        Icon(painterResource(R.drawable.symbol_settings), stringResource(R.string.scale_nav_settings))
-                    }
-                }
+                Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (detailPage == null) {
+            if (!diagnosticsOpen) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    tabs.forEachIndexed { index, (label, icon) ->
+                    ScaleTab.entries.forEach { tab ->
                         NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = { Icon(painterResource(icon), null, Modifier.size(24.dp)) },
-                            label = { Text(stringResource(label), style = MaterialTheme.typography.labelMedium) },
+                            selected = selectedTab == tab,
+                            onClick = { selectedTabIndex = tab.ordinal },
+                            icon = { Icon(painterResource(tab.icon), null, Modifier.size(24.dp)) },
+                            label = { Text(stringResource(tab.label), style = MaterialTheme.typography.labelMedium) },
                             alwaysShowLabel = true,
                         )
                     }
@@ -205,18 +192,14 @@ fun ScaleScreen(vm: ScaleViewModel) {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            when (detailPage) {
-                ScaleDetail.Settings -> ScaleSettings(
-                    ui, vm, snackbar,
-                    onWebDav = { showWebDav = true },
-                    onDiagnostics = { detailPage = ScaleDetail.Diagnostics },
-                )
-                ScaleDetail.Diagnostics -> DebugTab(ui, vm)
-                null -> tabState.SaveableStateProvider(selectedTab) {
+            if (diagnosticsOpen) {
+                DebugTab(ui, vm)
+            } else {
+                tabState.SaveableStateProvider(selectedTabIndex) {
                     when (selectedTab) {
-                        0 -> MeasureTab(ui, vm)
-                        1 -> com.hackqing.scale.ui.trends.TrendsTab(ui.history)
-                        2 -> HistoryTab(
+                        ScaleTab.Measure -> MeasureTab(ui, vm)
+                        ScaleTab.Trends -> com.hackqing.scale.ui.trends.TrendsTab(ui.history)
+                        ScaleTab.History -> HistoryTab(
                             ui, vm, snackbar, syncingIds,
                             onSyncHc = { measurement ->
                                 pendingHc = measurement
@@ -225,6 +208,11 @@ fun ScaleScreen(vm: ScaleViewModel) {
                             },
                             onExport = { exportLauncher.launch("hackqing-weight.json") },
                         )
+                        ScaleTab.Settings -> ScaleSettings(
+                            ui, vm, snackbar,
+                            onWebDav = { showWebDav = true },
+                            onDiagnostics = { diagnosticsOpen = true },
+                        )
                     }
                 }
             }
@@ -232,7 +220,12 @@ fun ScaleScreen(vm: ScaleViewModel) {
     }
 }
 
-private enum class ScaleDetail { Settings, Diagnostics }
+private enum class ScaleTab(val label: Int, val icon: Int) {
+    Measure(R.string.scale_nav_measure, R.drawable.symbol_monitor_weight),
+    Trends(R.string.scale_nav_trends, R.drawable.symbol_show_chart),
+    History(R.string.scale_nav_history, R.drawable.symbol_history),
+    Settings(R.string.scale_nav_settings, R.drawable.symbol_settings),
+}
 
 @Composable
 private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
