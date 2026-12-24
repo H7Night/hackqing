@@ -29,7 +29,7 @@ data class DeviceItem(val device: BluetoothDevice, val name: String, val rssi: I
 
 data class UiState(
     val state: ScaleGattClient.State = ScaleGattClient.State.IDLE,
-    val statusText: String = "未连接",
+    val statusText: String? = null,
     val devices: List<DeviceItem> = emptyList(),
     val connectedAddress: String? = null,
     val liveWeightKg: Float? = null,

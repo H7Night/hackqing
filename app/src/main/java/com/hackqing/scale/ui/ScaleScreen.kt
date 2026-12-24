@@ -280,8 +280,8 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
                         color = Accent,
                     )
                 }
-                if (ui.state != ScaleGattClient.State.IDLE) {
-                    Text(ui.statusText, style = MaterialTheme.typography.bodySmall, color = Dim)
+                ui.statusText?.let { status ->
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = Dim)
                 }
                 ui.connectedAddress?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Dim) }
                 if (ui.measuringHeartRate) {
