@@ -1,3 +1,19 @@
 <resources>
-    <string name="app_name">hackqing</string>
+    <string name="app_name" translatable="false">hackqing</string>
+    <string name="webdav_title">WebDAV backup</string>
+    <string name="webdav_address">WebDAV HTTPS address</string>
+    <string name="webdav_username">Username</string>
+    <string name="webdav_password">Password</string>
+    <string name="webdav_test">Test connection and save</string>
+    <string name="webdav_upload">Upload JSON</string>
+    <string name="webdav_close">Close</string>
+    <string name="webdav_working">Connecting or uploading…</string>
+    <string name="webdav_connection_saved">Connection tested and saved</string>
+    <string name="webdav_uploaded">Uploaded %1$s</string>
+    <string name="webdav_no_data">No data to upload</string>
+    <string name="webdav_credentials_unavailable">Saved credentials are unavailable. Enter them again.</string>
+    <string name="webdav_invalid_connection">Enter a valid HTTPS address and username.</string>
+    <string name="webdav_http_error">The NAS returned HTTP %1$d. Check the address, username and permissions.</string>
+    <string name="webdav_tls_error">Could not verify the NAS HTTPS certificate.</string>
+    <string name="webdav_error">WebDAV operation failed. Check your NAS connection and try again.</string>
 </resources>

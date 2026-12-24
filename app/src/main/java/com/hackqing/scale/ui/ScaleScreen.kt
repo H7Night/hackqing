@@ -2,6 +2,7 @@ package com.hackqing.scale.ui
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -9,9 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,31 +26,25 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MonitorWeight
-import androidx.compose.material.icons.outlined.ShowChart
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -62,31 +59,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import androidx.health.connect.client.PermissionController
-import com.hackqing.scale.ble.ScaleGattClient
 import com.hackqing.scale.R
+import com.hackqing.scale.backup.backupName
+import com.hackqing.scale.ble.ScaleGattClient
+import com.hackqing.scale.data.ExportCodec
 import com.hackqing.scale.data.UiState
 import com.hackqing.scale.model.ScaleMeasurement
 import com.hackqing.scale.model.UserProfile
 import com.hackqing.scale.ui.theme.AppearanceSettings
 import com.hackqing.scale.ui.theme.SettingsSection
-import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
-private val Bg: Color
-    @Composable get() = MaterialTheme.colorScheme.background
 private val CardBg: Color
     @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
 private val Accent: Color
@@ -97,9 +99,31 @@ private val Dim: Color
 @Composable
 fun ScaleScreen(vm: ScaleViewModel) {
     val ui by vm.ui.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(0) }
+    val context = LocalContext.current
+    var showWebDav by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var detailPage by rememberSaveable { mutableStateOf<ScaleDetail?>(null) }
+    val tabState = rememberSaveableStateHolder()
+    val closeDetail = {
+        detailPage = if (detailPage == ScaleDetail.Diagnostics) ScaleDetail.Settings else null
+    }
+    BackHandler(enabled = detailPage != null, onBack = closeDetail)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    if (showWebDav) {
+        WebDavDialog(onDismiss = { showWebDav = false }, upload = { client ->
+            val history = vm.ui.value.history
+            if (history.isEmpty()) {
+                context.getString(R.string.webdav_no_data)
+            } else {
+                val data = ExportCodec.toJson(history).toByteArray(Charsets.UTF_8)
+                val name = backupName("hackqing", "json")
+                client.upload(name, "application/json", data.size.toLong()) { it.write(data) }
+                context.getString(R.string.webdav_uploaded, name)
+            }
+        })
+    }
 
     // 导出 JSON
     val exportLauncher = rememberLauncherForActivityResult(
@@ -132,134 +156,173 @@ fun ScaleScreen(vm: ScaleViewModel) {
         }
     }
 
+    val tabs = listOf(
+        R.string.scale_nav_measure to R.drawable.symbol_monitor_weight,
+        R.string.scale_nav_trends to R.drawable.symbol_show_chart,
+        R.string.scale_nav_history to R.drawable.symbol_history,
+    )
     Scaffold(
-        containerColor = Bg,
-        topBar = { TopBar(ui) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            val title = when (detailPage) {
+                ScaleDetail.Settings -> R.string.scale_nav_settings
+                ScaleDetail.Diagnostics -> R.string.scale_nav_debug
+                null -> tabs[selectedTab].first
+            }
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(start = if (detailPage == null) 16.dp else 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (detailPage != null) {
+                    IconButton(onClick = closeDetail) {
+                        Icon(painterResource(R.drawable.symbol_arrow_back), stringResource(R.string.scale_back))
+                    }
+                }
+                Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                if (detailPage == null) {
+                    IconButton(onClick = { detailPage = ScaleDetail.Settings }) {
+                        Icon(painterResource(R.drawable.symbol_settings), stringResource(R.string.scale_nav_settings))
+                    }
+                }
+            }
+        },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                val tabs = listOf(
-                    R.string.scale_nav_measure to Icons.Outlined.MonitorWeight,
-                    R.string.scale_nav_trends to Icons.Outlined.ShowChart,
-                    R.string.scale_nav_history to Icons.Outlined.History,
-                    R.string.scale_nav_debug to Icons.Outlined.BugReport,
-                    R.string.scale_nav_settings to Icons.Outlined.Settings,
-                )
-                tabs.forEachIndexed { index, (label, icon) ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        icon = { Icon(icon, contentDescription = null) },
-                        label = { Text(stringResource(label), style = MaterialTheme.typography.labelSmall) },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
+            if (detailPage == null) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    tabs.forEachIndexed { index, (label, icon) ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(painterResource(icon), null, Modifier.size(24.dp)) },
+                            label = { Text(stringResource(label), style = MaterialTheme.typography.labelMedium) },
+                            alwaysShowLabel = true,
+                        )
+                    }
                 }
             }
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                0 -> MeasureTab(ui, vm)
-                1 -> com.hackqing.scale.ui.trends.TrendsTab(ui.history)
-                2 -> HistoryTab(
-                    ui, vm, snackbar, syncingIds,
-                    onSyncHc = { m ->
-                        pendingHc = m
-                        syncingIds = syncingIds + m.id
-                        hcLauncher.launch(vm.healthConnect.permissions)
-                    },
-                    onExport = { exportLauncher.launch("hackqing-weight.json") },
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            when (detailPage) {
+                ScaleDetail.Settings -> ScaleSettings(
+                    ui, vm, snackbar,
+                    onWebDav = { showWebDav = true },
+                    onDiagnostics = { detailPage = ScaleDetail.Diagnostics },
                 )
-                3 -> DebugTab(ui, vm)
-                else -> ScaleSettings(ui, vm, snackbar)
+                ScaleDetail.Diagnostics -> DebugTab(ui, vm)
+                null -> tabState.SaveableStateProvider(selectedTab) {
+                    when (selectedTab) {
+                        0 -> MeasureTab(ui, vm)
+                        1 -> com.hackqing.scale.ui.trends.TrendsTab(ui.history)
+                        2 -> HistoryTab(
+                            ui, vm, snackbar, syncingIds,
+                            onSyncHc = { measurement ->
+                                pendingHc = measurement
+                                syncingIds = syncingIds + measurement.id
+                                hcLauncher.launch(vm.healthConnect.permissions)
+                            },
+                            onExport = { exportLauncher.launch("hackqing-weight.json") },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-@Composable
-private fun TopBar(ui: UiState) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(
-            Modifier.fillMaxWidth()
-                // 背景铺满透明状态栏区域，内容避让系统栏，避免标题被状态栏遮挡
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-        ) {
-            Text(
-                "hackqing",
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "云麦/好轻 体脂秤数据接管",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.width(10.dp).height(10.dp)
-                        .background(stateColor(ui.state), RoundedCornerShape(50)),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(ui.statusText, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-            }
-            ui.connectedAddress?.let {
-                Text(
-                    "已连: $it",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun stateColor(s: ScaleGattClient.State): Color = when (s) {
-    ScaleGattClient.State.READY -> Accent
-    ScaleGattClient.State.SCANNING, ScaleGattClient.State.CONNECTING, ScaleGattClient.State.DISCOVERING -> Color(0xFFFFC857)
-    else -> Dim
-}
+private enum class ScaleDetail { Settings, Diagnostics }
 
 @Composable
 private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val number = remember {
+        NumberFormat.getNumberInstance().apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }
+    }
+    val finalMeasurement = ui.history.firstOrNull { it.id == ui.lastSessionMeasurementId }
+    val timestamp = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.scale_live_weight), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    ui.liveWeightKg?.let { String.format(Locale.US, "%.2f", it) } ?: "--.--",
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 56.sp),
+                    ui.liveWeightKg?.let { stringResource(R.string.scale_weight_kg, number.format(it)) }
+                        ?: "—",
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 40.sp, lineHeight = 44.sp, fontFeatureSettings = "tnum",
+                    ),
                 )
-                Text("kg (实时)", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
-                if (ui.measuringHeartRate) Text("心率测量中…", color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                if (ui.liveWeightKg == null && ui.state == ScaleGattClient.State.READY) {
+                    Text(stringResource(R.string.scale_no_reading), style = MaterialTheme.typography.bodyMedium, color = Dim)
+                }
+                Text(
+                    stringResource(when (ui.state) {
+                        ScaleGattClient.State.READY -> R.string.scale_ready
+                        ScaleGattClient.State.CONNECTING, ScaleGattClient.State.DISCOVERING -> R.string.scale_connecting
+                        ScaleGattClient.State.SCANNING -> R.string.scale_scanning
+                        ScaleGattClient.State.DISCONNECTED -> R.string.scale_disconnected
+                        ScaleGattClient.State.IDLE -> R.string.scale_disconnected
+                    }),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Dim,
+                )
+                finalMeasurement?.let {
+                    Text(
+                        stringResource(R.string.scale_reading_saved, timestamp.format(Date(it.timeMillis))),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Accent,
+                    )
+                }
+                if (ui.state != ScaleGattClient.State.IDLE) {
+                    Text(ui.statusText, style = MaterialTheme.typography.bodySmall, color = Dim)
+                }
+                ui.connectedAddress?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Dim) }
+                if (ui.measuringHeartRate) {
+                    Text(stringResource(R.string.scale_measuring_hr), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ui.state == ScaleGattClient.State.SCANNING) {
-                OutlinedButton(onClick = { vm.stopScan() }, modifier = Modifier.weight(1f)) { Text("停止扫描") }
+                OutlinedButton(onClick = { vm.stopScan() }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.scale_stop_scan)) }
             } else {
-                Button(onClick = { vm.startScan() }, modifier = Modifier.weight(1f)) { Text("扫描设备") }
+                Button(onClick = { vm.startScan() }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.scale_scan)) }
             }
             if (ui.connectedAddress != null) {
-                OutlinedButton(onClick = { vm.disconnect() }, modifier = Modifier.weight(1f)) { Text("断开") }
+                OutlinedButton(onClick = { vm.disconnect() }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.scale_disconnect)) }
+            }
+        }
+
+        finalMeasurement?.let { measurement ->
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.scale_composition), style = MaterialTheme.typography.titleMedium)
+            val fat = measurement.composition?.fatPercent ?: measurement.bodyFatPercent
+            val muscle = measurement.composition?.musclePercent
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (fat != null) Text(stringResource(R.string.scale_fat_reading, number.format(fat)))
+                if (muscle != null) Text(stringResource(R.string.scale_muscle_reading, number.format(muscle)))
+                measurement.heartRate?.let { Text(stringResource(R.string.scale_pulse_reading, it)) }
+                if (fat == null && muscle == null && measurement.heartRate == null) {
+                    Text(stringResource(R.string.scale_composition_unavailable), style = MaterialTheme.typography.bodySmall, color = Dim)
+                }
             }
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("设备", color = Dim, fontSize = 12.sp)
+        Text(stringResource(R.string.scale_devices), color = Dim, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         if (ui.devices.isEmpty()) {
             Text(
-                if (ui.state == ScaleGattClient.State.SCANNING) "正在扫描附近设备…" else "未发现设备，点上方「扫描设备」开始",
+                stringResource(if (ui.state == ScaleGattClient.State.SCANNING) R.string.scale_scanning else R.string.scale_empty_devices),
                 color = Dim, fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
@@ -275,7 +338,7 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
                         )
                         Text("${d.device.address}   RSSI ${d.rssi}", color = Dim, fontSize = 11.sp)
                     }
-                    Button(onClick = { vm.connect(d.device) }) { Text("连接") }
+                    Button(onClick = { vm.connect(d.device) }) { Text(stringResource(R.string.scale_connect)) }
                 }
             }
         }
@@ -284,7 +347,13 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
 }
 
 @Composable
-private fun ScaleSettings(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostState) {
+private fun ScaleSettings(
+    ui: UiState,
+    vm: ScaleViewModel,
+    snackbar: SnackbarHostState,
+    onWebDav: () -> Unit,
+    onDiagnostics: () -> Unit,
+) {
     var background by remember { mutableStateOf(vm.backgroundEnabled) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -292,7 +361,6 @@ private fun ScaleSettings(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHos
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text(stringResource(R.string.scale_nav_settings), style = MaterialTheme.typography.displayLarge)
         SettingsSection(stringResource(R.string.appearance_section)) { AppearanceSettings() }
         SettingsSection(stringResource(R.string.scale_settings_measurement)) {
             Row(
@@ -319,12 +387,23 @@ private fun ScaleSettings(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHos
                 Text(stringResource(R.string.scale_body_composition_availability), style = MaterialTheme.typography.bodySmall, color = Dim)
             }
         }
+        SettingsSection(stringResource(R.string.scale_tools)) {
+            TextButton(onClick = onWebDav, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.webdav_title))
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            TextButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.scale_nav_debug))
+            }
+        }
     }
 }
 
 @Composable
 private fun ProfileEditor(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostState) {
     val scope = rememberCoroutineScope()
+    val profileSaved = stringResource(R.string.scale_profile_saved)
+    val profileSent = stringResource(R.string.scale_profile_sent)
     val saved = ui.profile
     var editing by remember { mutableStateOf(false) }
     // 编辑中或已保存档案变化时，草稿重置为已保存值，未保存的改动不会外泄
@@ -333,49 +412,49 @@ private fun ProfileEditor(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHos
     Column {
         if (editing) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField("身高 cm", draft.heightCm.toString(), Modifier.weight(1f)) {
+                NumField(stringResource(R.string.scale_profile_height_cm), draft.heightCm.toString(), Modifier.weight(1f)) {
                     draft = draft.copy(heightCm = it.toIntOrNull() ?: draft.heightCm)
                 }
-                NumField("年龄", draft.age.toString(), Modifier.weight(1f)) {
+                NumField(stringResource(R.string.scale_profile_age), draft.age.toString(), Modifier.weight(1f)) {
                     draft = draft.copy(age = it.toIntOrNull() ?: draft.age)
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField("性别(1男2女)", draft.sex.toString(), Modifier.weight(1f)) {
+                NumField(stringResource(R.string.scale_profile_sex_input), draft.sex.toString(), Modifier.weight(1f)) {
                     draft = draft.copy(sex = (it.toIntOrNull() ?: draft.sex).coerceIn(1, 2))
                 }
-                NumField("单位(1kg2lb3斤)", draft.unit.toString(), Modifier.weight(1f)) {
+                NumField(stringResource(R.string.scale_profile_unit_input), draft.unit.toString(), Modifier.weight(1f)) {
                     draft = draft.copy(unit = (it.toIntOrNull() ?: draft.unit).coerceIn(1, 3))
                 }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { editing = false }, modifier = Modifier.weight(1f)) {
-                    Text("取消")
+                    Text(stringResource(android.R.string.cancel))
                 }
                 Button(
                     onClick = {
                         vm.updateProfile(draft)
                         editing = false
-                        scope.launch { snackbar.showSnackbar("已保存用户档案") }
+                        scope.launch { snackbar.showSnackbar(profileSaved) }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("保存") }
+                ) { Text(stringResource(R.string.scale_profile_save)) }
             }
         } else {
-            ProfileSummaryCard(saved)
+            ProfileSummary(saved)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
                         vm.resendUserInfo()
-                        scope.launch { snackbar.showSnackbar("已向秤写入当前用户档案") }
+                        scope.launch { snackbar.showSnackbar(profileSent) }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("写入秤") }
+                ) { Text(stringResource(R.string.scale_profile_send)) }
                 Button(onClick = { editing = true }, modifier = Modifier.weight(1f)) {
-                    Text("编辑")
+                    Text(stringResource(R.string.scale_profile_edit))
                 }
             }
         }
@@ -383,22 +462,26 @@ private fun ProfileEditor(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHos
 }
 
 @Composable
-private fun ProfileSummaryCard(p: UserProfile) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            ProfileValueRow("身高", "${p.heightCm} cm")
-            ProfileValueRow("年龄", "${p.age} 岁")
-            ProfileValueRow("性别", if (p.sex == 2) "女" else "男")
-            ProfileValueRow("单位", when (p.unit) { 2 -> "lb"; 3 -> "斤"; else -> "kg" })
-        }
+private fun ProfileSummary(p: UserProfile) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ProfileValueRow(stringResource(R.string.scale_profile_height), "${p.heightCm} cm")
+        ProfileValueRow(stringResource(R.string.scale_profile_age), stringResource(R.string.scale_profile_years, p.age))
+        ProfileValueRow(
+            stringResource(R.string.scale_profile_sex),
+            stringResource(if (p.sex == 2) R.string.scale_profile_female else R.string.scale_profile_male),
+        )
+        ProfileValueRow(
+            stringResource(R.string.scale_profile_unit),
+            when (p.unit) { 2 -> "lb"; 3 -> "斤"; else -> "kg" },
+        )
     }
 }
 
 @Composable
 private fun ProfileValueRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, color = Dim, fontSize = 12.sp, modifier = Modifier.width(64.dp))
-        Text(value, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+        Text(label, color = Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -427,15 +510,22 @@ private fun HistoryTab(
     val scope = rememberCoroutineScope()
     var pendingDelete by remember { mutableStateOf<ScaleMeasurement?>(null) }
     var detail by remember { mutableStateOf<ScaleMeasurement?>(null) }
-    val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.US) }
+    val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
+    val dayFormat = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG) }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val historyByDay = remember(ui.history, dayFormat) {
+        ui.history.groupBy { dayFormat.format(Date(it.timeMillis)) }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("共 ${ui.history.size} 条 · 点击查看详情", color = Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(pluralStringResource(R.plurals.scale_records_count, ui.history.size, ui.history.size), color = Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             IconButton(onClick = onExport) {
-                Icon(Icons.Outlined.FileDownload, contentDescription = "导出JSON", tint = Accent)
+                Icon(Icons.Outlined.FileDownload, contentDescription = stringResource(R.string.scale_export_json), tint = Accent)
             }
-            OutlinedButton(onClick = { vm.clearHistory() }) { Text("清空") }
+            TextButton(onClick = { confirmClear = true }, enabled = ui.history.isNotEmpty()) {
+                Text(stringResource(R.string.scale_clear))
+            }
         }
         Spacer(Modifier.height(8.dp))
 
@@ -443,84 +533,103 @@ private fun HistoryTab(
             if (ui.history.isEmpty()) {
                 item {
                     Text(
-                        "暂无测量记录，回到「测量」扫描设备并上秤",
+                        stringResource(R.string.scale_empty_history),
                         color = Dim, fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     )
                 }
             }
-            items(ui.history, key = { it.id }) { m ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CardBg),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { detail = m },
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(String.format(Locale.US, "%.2f", m.weightKg), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(6.dp))
-                            Text("kg", color = Dim, fontSize = 12.sp)
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                fmt.format(Date(m.timeMillis)),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        val extra = buildString {
-                            m.composition?.let {
-                                append(String.format(Locale.US, "BMI %.1f  ", it.bmi))
-                                append(String.format(Locale.US, "体脂 %.1f%%  ", it.fatPercent))
-                                append(String.format(Locale.US, "肌肉 %.1f%%  ", it.musclePercent))
-                            } ?: run {
-                                m.bodyFatPercent?.let { append(String.format(Locale.US, "体脂 %.1f%%  ", it)) }
+            historyByDay.forEach { (day, entries) ->
+                item(key = day) {
+                    Text(day, Modifier.padding(top = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
+                }
+                items(entries, key = { it.id }) { m ->
+                    Column(Modifier.fillMaxWidth().clickable { detail = m }) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(String.format("%.2f", m.weightKg), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+                                Spacer(Modifier.width(6.dp))
+                                Text("kg", color = Dim, fontSize = 12.sp)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    fmt.format(Date(m.timeMillis)),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                )
                             }
-                            m.resistance?.let { append("阻抗 $it  ") }
-                            m.userId?.let { append("用户#$it") }
-                        }
-                        if (extra.isNotBlank()) Text(extra, color = Dim, fontSize = 11.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val syncing = m.id in syncingIds
-                            TextButton(
-                                enabled = !syncing,
-                                onClick = {
-                                    if (!vm.healthConnect.isAvailable) {
-                                        scope.launch { snackbar.showSnackbar("未安装/不支持 Health Connect") }
+                            val extra = buildString {
+                                m.composition?.let {
+                                    append(String.format(Locale.US, "BMI %.1f  ", it.bmi))
+                                    append(String.format(Locale.US, "体脂 %.1f%%  ", it.fatPercent))
+                                    append(String.format(Locale.US, "肌肉 %.1f%%  ", it.musclePercent))
+                                } ?: run {
+                                    m.bodyFatPercent?.let { append(String.format(Locale.US, "体脂 %.1f%%  ", it)) }
+                                }
+                                m.resistance?.let { append("阻抗 $it  ") }
+                                m.userId?.let { append("用户#$it") }
+                            }
+                            if (extra.isNotBlank()) Text(extra, color = Dim, fontSize = 11.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val syncing = m.id in syncingIds
+                                TextButton(
+                                    enabled = !syncing,
+                                    onClick = {
+                                        if (!vm.healthConnect.isAvailable) {
+                                            scope.launch { snackbar.showSnackbar("未安装/不支持 Health Connect") }
+                                        } else {
+                                            onSyncHc(m)
+                                        }
+                                    },
+                                ) {
+                                    if (syncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Accent,
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("同步中…", fontSize = 12.sp)
                                     } else {
-                                        onSyncHc(m)
+                                        Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Accent)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (m.hcSynced) "已同步到 Health Connect" else "同步到 Health Connect",
+                                            fontSize = 12.sp,
+                                        )
                                     }
-                                },
-                            ) {
-                                if (syncing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Accent,
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("同步中…", fontSize = 12.sp)
-                                } else {
-                                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Accent)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        if (m.hcSynced) "已同步到 Health Connect" else "同步到 Health Connect",
-                                        fontSize = 12.sp,
+                                }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { pendingDelete = m }) {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = "删除",
+                                        tint = MaterialTheme.colorScheme.error,
                                     )
                                 }
                             }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { pendingDelete = m }) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = "删除",
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
         }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.scale_clear)) },
+            text = { Text(stringResource(R.string.scale_clear_local_warning)) },
+            confirmButton = {
+                TextButton(onClick = { confirmClear = false; vm.clearHistory() }) {
+                    Text(stringResource(R.string.scale_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
     }
 
     // 详情
@@ -641,13 +750,13 @@ private fun DebugTab(ui: UiState, vm: ScaleViewModel) {
         Spacer(Modifier.height(8.dp))
         Text("原始日志", color = Dim, fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxSize().background(Color(0xFF0A0D11), RoundedCornerShape(8.dp))) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.small)) {
             LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
                 items(ui.log) { line ->
                     Text(
                         line,
-                        color = if (line.contains("收 ")) Accent else Color(0xFFB9C3D0),
-                        fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                        color = if (line.contains("收 ")) Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                     )
                 }
             }

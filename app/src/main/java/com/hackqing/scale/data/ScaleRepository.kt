@@ -10,9 +10,9 @@ import com.hackqing.scale.data.local.MeasurementDao
 import com.hackqing.scale.data.local.ProfileStore
 import com.hackqing.scale.data.local.toEntity
 import com.hackqing.scale.data.local.toExternal
+import com.hackqing.scale.di.ApplicationScope
 import com.hackqing.scale.model.ScaleMeasurement
 import com.hackqing.scale.model.UserProfile
-import com.hackqing.scale.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -34,6 +34,7 @@ data class UiState(
     val connectedAddress: String? = null,
     val liveWeightKg: Float? = null,
     val measuringHeartRate: Boolean = false,
+    val lastSessionMeasurementId: Long? = null,
     val history: List<ScaleMeasurement> = emptyList(),
     val log: List<String> = emptyList(),
     val profile: UserProfile = UserProfile(),
@@ -96,7 +97,12 @@ class ScaleRepository @Inject constructor(
         }
 
         client.onState = { st, msg ->
-            _state.value = _state.value.copy(
+            val previous = _state.value
+            val keepReading = st == ScaleGattClient.State.READY && previous.state == st
+            _state.value = previous.copy(
+                liveWeightKg = previous.liveWeightKg.takeIf { keepReading },
+                measuringHeartRate = keepReading && previous.measuringHeartRate,
+                lastSessionMeasurementId = previous.lastSessionMeasurementId.takeIf { keepReading },
                 state = st,
                 statusText = msg,
                 connectedAddress = client.deviceAddress
@@ -122,6 +128,7 @@ class ScaleRepository @Inject constructor(
                 _state.value = _state.value.copy(
                     liveWeightKg = ev.weightKg,
                     measuringHeartRate = ev.measuringHeartRate,
+                    lastSessionMeasurementId = null,
                 )
             }
         }
@@ -137,7 +144,11 @@ class ScaleRepository @Inject constructor(
 
     private fun onFinal(m: ScaleMeasurement) {
         val list = (_state.value.history + m).sortedByDescending { it.timeMillis }
-        _state.value = _state.value.copy(history = list, liveWeightKg = m.weightKg)
+        _state.value = _state.value.copy(
+            history = list,
+            liveWeightKg = m.weightKg,
+            lastSessionMeasurementId = m.id,
+        )
         scope.launch(Dispatchers.IO) { dao.upsert(listOf(m.toEntity())) }
         val comp = m.composition
         if (comp != null) {

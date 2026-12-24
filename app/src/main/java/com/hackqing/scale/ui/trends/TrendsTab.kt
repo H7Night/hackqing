@@ -2,6 +2,7 @@ package com.hackqing.scale.ui.trends
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,30 +40,33 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.hackqing.scale.R
 import com.hackqing.scale.model.ScaleMeasurement
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-private enum class TrendMode(val label: String) { COMBINED("整合"), INDIVIDUAL("单独") }
+private enum class TrendMode(val label: Int) { COMBINED(R.string.scale_trend_combined), INDIVIDUAL(R.string.scale_trend_individual) }
 
 /** 一条折线：点集 + 颜色。 */
 private data class LineSeries(val points: List<Pair<Long, Float>>, val color: Color)
 
 @Composable
 fun TrendsTab(history: List<ScaleMeasurement>) {
-    var mode by remember { mutableStateOf(TrendMode.COMBINED) }
-    var rangeDays by remember { mutableStateOf(30) }
-    var selected by remember { mutableStateOf(setOf(TrendMetric.WEIGHT, TrendMetric.FAT)) }
+    var mode by rememberSaveable { mutableStateOf(TrendMode.COMBINED) }
+    var rangeDays by rememberSaveable { mutableStateOf(30) }
+    var selectedNames by rememberSaveable { mutableStateOf(arrayListOf(TrendMetric.WEIGHT.name, TrendMetric.FAT.name)) }
+    val selected = TrendMetric.entries.filterTo(mutableSetOf()) { it.name in selectedNames }
     val range = if (rangeDays <= 0) null else rangeDays
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         if (history.isEmpty()) {
             Text(
-                "暂无测量记录，回到「测量」扫描设备并上秤",
+                stringResource(R.string.scale_empty_history),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 24.dp),
@@ -75,7 +80,7 @@ fun TrendsTab(history: List<ScaleMeasurement>) {
                     selected = mode == m,
                     onClick = { mode = m },
                     shape = SegmentedButtonDefaults.itemShape(index = i, count = TrendMode.entries.size),
-                ) { Text(m.label) }
+                ) { Text(stringResource(m.label)) }
             }
         }
 
@@ -85,7 +90,7 @@ fun TrendsTab(history: List<ScaleMeasurement>) {
 
         when (mode) {
             TrendMode.COMBINED -> CombinedTrend(history, selected, range) { metric ->
-                selected = if (metric in selected) selected - metric else selected + metric
+                selectedNames = ArrayList(if (metric.name in selectedNames) selectedNames - metric.name else selectedNames + metric.name)
             }
             TrendMode.INDIVIDUAL -> IndividualTrends(history, range)
         }
@@ -94,12 +99,12 @@ fun TrendsTab(history: List<ScaleMeasurement>) {
 
 @Composable
 private fun RangeChips(rangeDays: Int, onSelect: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(7, 30, 90, 0).forEach { d ->
             FilterChip(
                 selected = rangeDays == d,
                 onClick = { onSelect(d) },
-                label = { Text(if (d == 0) "全部" else "${d}天") },
+                label = { Text(if (d == 0) stringResource(R.string.scale_trend_all) else stringResource(R.string.scale_trend_days, d)) },
             )
         }
     }
@@ -162,7 +167,7 @@ private fun CombinedTrend(
                 if (normalize) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "多指标按各自数值范围缩放，仅用于比较走势方向",
+                        stringResource(R.string.scale_trend_normalization),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -205,9 +210,8 @@ private fun MetricCard(metric: TrendMetric, points: List<Pair<Long, Float>>) {
                 Text(metric.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text(
                     metric.formatWithUnit(latest),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
-                    color = metric.color,
                 )
             }
             if (delta != null && abs(delta) > 0.0001f) {

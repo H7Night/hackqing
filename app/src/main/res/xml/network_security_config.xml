@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="false">192.168.50.29</domain>
+        <trust-anchors>
+            <certificates src="@raw/nas_webdav_root" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

@@ -1,16 +1,18 @@
 package com.hackqing.scale.ui.theme
 
-import com.hackqing.scale.R
 import android.app.Activity
 import android.content.Context
+import android.content.res.Resources
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.fonts.Font as PlatformFont
+import android.graphics.fonts.FontFamily as PlatformFontFamily
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -32,10 +34,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.hackqing.scale.R
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
@@ -76,6 +81,7 @@ private val LocalAppearance = staticCompositionLocalOf<AppearancePreferences?> {
 @Composable
 fun AppearanceTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
+    val typography = remember(context.resources) { appTypography(appFont(context.resources)) }
     val appearance = remember(context.applicationContext) { AppearancePreferences(context.applicationContext) }
     val dark = when (appearance.mode) {
         Mode.System -> isSystemInDarkTheme()
@@ -109,7 +115,7 @@ fun AppearanceTheme(content: @Composable () -> Unit) {
         }
     }
     CompositionLocalProvider(LocalAppearance provides appearance) {
-        MaterialExpressiveTheme(colorScheme = scheme, typography = AppType, shapes = AppShapes, content = content)
+        MaterialExpressiveTheme(colorScheme = scheme, typography = typography, shapes = AppShapes, content = content)
     }
 }
 
@@ -121,26 +127,47 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-private fun type(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
-    TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
-
-private val AppType = Typography(
-    displayLarge = type(28, 32, FontWeight.Bold),
-    displayMedium = type(24, 28, FontWeight.Bold),
-    displaySmall = type(20, 24, FontWeight.SemiBold),
-    headlineLarge = type(18, 22, FontWeight.Bold),
-    headlineMedium = type(16, 20, FontWeight.SemiBold),
-    headlineSmall = type(15, 19, FontWeight.SemiBold),
-    titleLarge = type(22, 28, FontWeight.SemiBold),
-    titleMedium = type(16, 22, FontWeight.SemiBold),
-    titleSmall = type(14, 20, FontWeight.Medium),
-    bodyLarge = type(16, 24),
-    bodyMedium = type(14, 20),
-    bodySmall = type(12, 16),
-    labelLarge = type(13, 18, FontWeight.Medium),
-    labelMedium = type(12, 16, FontWeight.Medium),
-    labelSmall = type(11, 14, FontWeight.Medium),
+private val FiraFallback = FontFamily(
+    Font(R.font.fira_sans_regular, weight = FontWeight.Normal),
+    Font(R.font.fira_sans_medium, weight = FontWeight.Medium),
+    Font(R.font.fira_sans_semibold, weight = FontWeight.SemiBold),
+    Font(R.font.fira_sans_bold, weight = FontWeight.Bold),
 )
+
+private fun appFont(resources: Resources): FontFamily {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return FiraFallback
+    val latin = PlatformFontFamily.Builder(PlatformFont.Builder(resources, R.font.fira_sans_regular).build())
+        .addFont(PlatformFont.Builder(resources, R.font.fira_sans_medium).build())
+        .addFont(PlatformFont.Builder(resources, R.font.fira_sans_semibold).build())
+        .addFont(PlatformFont.Builder(resources, R.font.fira_sans_bold).build())
+        .build()
+    val chinese = PlatformFontFamily.Builder(PlatformFont.Builder(resources, R.font.lxgw_neo_xihei).build()).build()
+    val typeface = Typeface.CustomFallbackBuilder(latin).addCustomFallback(chinese).build()
+    return FontFamily(typeface)
+}
+
+private fun appTypography(font: FontFamily): Typography {
+    fun type(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+        TextStyle(fontFamily = font, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
+
+    return Typography(
+        displayLarge = type(28, 32, FontWeight.Bold),
+        displayMedium = type(24, 28, FontWeight.Bold),
+        displaySmall = type(20, 24, FontWeight.SemiBold),
+        headlineLarge = type(18, 22, FontWeight.Bold),
+        headlineMedium = type(16, 20, FontWeight.SemiBold),
+        headlineSmall = type(15, 19, FontWeight.SemiBold),
+        titleLarge = type(22, 28, FontWeight.SemiBold),
+        titleMedium = type(16, 22, FontWeight.SemiBold),
+        titleSmall = type(14, 20, FontWeight.Medium),
+        bodyLarge = type(16, 24),
+        bodyMedium = type(14, 20),
+        bodySmall = type(12, 16),
+        labelLarge = type(13, 18, FontWeight.Medium),
+        labelMedium = type(12, 16, FontWeight.Medium),
+        labelSmall = type(11, 14, FontWeight.Medium),
+    )
+}
 
 private enum class Page { Theme, Mode, Palette }
 
