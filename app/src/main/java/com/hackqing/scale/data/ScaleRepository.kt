@@ -6,7 +6,6 @@ import android.content.Context
 import android.util.Log
 import com.hackqing.scale.ble.ScaleGattClient
 import com.hackqing.scale.ble.YunmaiProtocol
-import com.hackqing.scale.body.BodyCompositionCalculator
 import com.hackqing.scale.data.local.MeasurementDao
 import com.hackqing.scale.data.local.ProfileStore
 import com.hackqing.scale.data.local.toEntity
@@ -14,7 +13,6 @@ import com.hackqing.scale.data.local.toExternal
 import com.hackqing.scale.model.ScaleMeasurement
 import com.hackqing.scale.model.UserProfile
 import com.hackqing.scale.di.ApplicationScope
-import com.yunmai.haoqing.logic.config.ClientConfigJNI
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -69,25 +67,6 @@ class ScaleRepository @Inject constructor(
         if (initialized) return
         initialized = true
 
-        // 初始化云麦体成分算法原生库（libconfig.so 已打补丁通过其签名校验）
-        try {
-            ClientConfigJNI.init(context)
-            Log.d(TAG, "ClientConfigJNI.init 成功")
-        } catch (t: Throwable) {
-            Log.w(TAG, "ClientConfigJNI.init 失败: ${t.message}")
-        }
-
-        // 算法自检：已知样本应得 BMI≈23.6、肌肉率≈55.4%（与好轻一致）
-        try {
-            val t = BodyCompositionCalculator.compute(
-                UserProfile(heightCm = 169, age = 18, sex = 1),
-                67.45f, 343, 17.3f, 33,
-            )
-            Log.d(TAG, "算法自检: $t")
-        } catch (e: Throwable) {
-            Log.w(TAG, "算法自检失败: ${e.message}")
-        }
-
         scope.launch(Dispatchers.IO) {
             // 旧版 JSON 一次性导入
             if (!prefs.getBoolean(KEY_LEGACY_IMPORTED, false) && dao.count() == 0) {
@@ -102,13 +81,11 @@ class ScaleRepository @Inject constructor(
             val profile = profileStore.profile.first()
             client.userProfile = profile
             val loaded = dao.all().map { it.toExternal() }
-            val enriched = loaded.map { recompute(profile, it) }
             _state.value = _state.value.copy(
-                history = enriched,
+                history = loaded,
                 profile = profile,
                 log = listOf("hackqing 就绪"),
             )
-            if (enriched != loaded) dao.upsert(enriched.map { it.toEntity() })
         }
 
         scope.launch {
@@ -151,13 +128,6 @@ class ScaleRepository @Inject constructor(
         client.onMeasurement = { onFinal(it) }
     }
 
-    private fun recompute(profile: UserProfile, m: ScaleMeasurement): ScaleMeasurement {
-        val c = BodyCompositionCalculator.compute(
-            profile, m.weightKg, m.resistance ?: 0, m.bodyFatPercent, m.protoVersion,
-        )
-        return if (c != null) m.copy(composition = c) else m
-    }
-
     private fun addLog(line: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
             .format(java.util.Date())
@@ -166,11 +136,10 @@ class ScaleRepository @Inject constructor(
     }
 
     private fun onFinal(m: ScaleMeasurement) {
-        val enriched = recompute(_state.value.profile, m)
-        val list = (_state.value.history + enriched).sortedByDescending { it.timeMillis }
+        val list = (_state.value.history + m).sortedByDescending { it.timeMillis }
         _state.value = _state.value.copy(history = list, liveWeightKg = m.weightKg)
-        scope.launch(Dispatchers.IO) { dao.upsert(listOf(enriched.toEntity())) }
-        val comp = enriched.composition
+        scope.launch(Dispatchers.IO) { dao.upsert(listOf(m.toEntity())) }
+        val comp = m.composition
         if (comp != null) {
             addLog(
                 "体成分 BMI=%.1f 体脂=%.1f%% 肌肉=%.1f%% 水分=%.1f%% 蛋白=%.1f%% 骨量=%.2fkg 内脏=%d BMR=%.0f 体年龄=%d"
@@ -226,14 +195,9 @@ class ScaleRepository @Inject constructor(
         client.userProfile = p
         scope.launch(Dispatchers.IO) { profileStore.save(p) }
 
-        // 档案变更后按新档案重算所有历史体成分
-        val recomputed = _state.value.history.map { recompute(p, it) }
-        _state.value = _state.value.copy(history = recomputed)
-        scope.launch(Dispatchers.IO) { dao.upsert(recomputed.map { it.toEntity() }) }
-
         // 若秤已就绪，立即把新档案写入秤，使下一次测量的秤端体脂也按新档案计算
         if (_state.value.state == ScaleGattClient.State.READY) client.resendUserInfo()
-        addLog("已更新用户档案并重算历史体成分: 身高${p.heightCm} 年龄${p.age} 性别${p.sex}")
+        addLog("已更新用户档案: 身高${p.heightCm} 年龄${p.age} 性别${p.sex}")
     }
 
     fun deleteMeasurement(id: Long) {
