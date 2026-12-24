@@ -14,7 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
 import com.hackqing.scale.ui.ScaleScreen
 import com.hackqing.scale.ui.ScaleViewModel
-import com.hackqing.scale.ui.theme.HackqingTheme
+import com.hackqing.scale.ui.theme.AppearanceTheme
 import com.hackqing.scale.service.ScaleService
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            HackqingTheme {
+            AppearanceTheme {
                 LaunchedEffect(Unit) {
                     requestPerms.launch(requiredPermissions)
                 }

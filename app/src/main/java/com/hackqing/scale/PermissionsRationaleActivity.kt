@@ -12,7 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hackqing.scale.ui.theme.HackqingTheme
+import com.hackqing.scale.ui.theme.AppearanceTheme
 
 /**
  * Health Connect 权限说明页（隐私政策）。
@@ -22,7 +22,7 @@ class PermissionsRationaleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            HackqingTheme {
+            AppearanceTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,

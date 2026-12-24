@@ -27,9 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,13 +45,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,11 +71,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
 import androidx.health.connect.client.PermissionController
 import com.hackqing.scale.ble.ScaleGattClient
+import com.hackqing.scale.R
 import com.hackqing.scale.data.UiState
 import com.hackqing.scale.model.ScaleMeasurement
 import com.hackqing.scale.model.UserProfile
+import com.hackqing.scale.ui.theme.AppearanceSettings
+import com.hackqing.scale.ui.theme.SettingsSection
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -86,7 +97,7 @@ private val Dim: Color
 @Composable
 fun ScaleScreen(vm: ScaleViewModel) {
     val ui by vm.ui.collectAsState()
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -125,15 +136,33 @@ fun ScaleScreen(vm: ScaleViewModel) {
         containerColor = Bg,
         topBar = { TopBar(ui) },
         snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = Bg, contentColor = Accent) {
-                listOf("测量", "趋势", "历史", "调试").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                val tabs = listOf(
+                    R.string.scale_nav_measure to Icons.Outlined.MonitorWeight,
+                    R.string.scale_nav_trends to Icons.Outlined.ShowChart,
+                    R.string.scale_nav_history to Icons.Outlined.History,
+                    R.string.scale_nav_debug to Icons.Outlined.BugReport,
+                    R.string.scale_nav_settings to Icons.Outlined.Settings,
+                )
+                tabs.forEachIndexed { index, (label, icon) ->
+                    NavigationBarItem(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        icon = { Icon(icon, contentDescription = null) },
+                        label = { Text(stringResource(label), style = MaterialTheme.typography.labelSmall) },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
                 }
             }
+        },
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                0 -> MeasureTab(ui, vm, snackbar)
+                0 -> MeasureTab(ui, vm)
                 1 -> com.hackqing.scale.ui.trends.TrendsTab(ui.history)
                 2 -> HistoryTab(
                     ui, vm, snackbar, syncingIds,
@@ -144,7 +173,8 @@ fun ScaleScreen(vm: ScaleViewModel) {
                     },
                     onExport = { exportLauncher.launch("hackqing-weight.json") },
                 )
-                else -> DebugTab(ui, vm)
+                3 -> DebugTab(ui, vm)
+                else -> ScaleSettings(ui, vm, snackbar)
             }
         }
     }
@@ -198,12 +228,7 @@ private fun stateColor(s: ScaleGattClient.State): Color = when (s) {
 }
 
 @Composable
-private fun MeasureTab(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostState) {
-    var background by remember { mutableStateOf(vm.backgroundEnabled) }
-    val notifLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
+private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -214,23 +239,6 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostSt
                 )
                 Text("kg (实时)", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
                 if (ui.measuringHeartRate) Text("心率测量中…", color = Color(0xFFFF6B6B), fontSize = 13.sp)
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("后台自动接收", color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
-                    Text("常驻后台自动重连，上秤即自动同步", color = Dim, fontSize = 11.sp)
-                }
-                Switch(checked = background, onCheckedChange = { on ->
-                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    background = on
-                    vm.setBackground(on)
-                })
             }
         }
 
@@ -272,10 +280,45 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostSt
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text("用户档案（写入秤用于计算体脂）", color = Dim, fontSize = 12.sp)
-        Spacer(Modifier.height(6.dp))
-        ProfileEditor(ui, vm, snackbar)
+    }
+}
+
+@Composable
+private fun ScaleSettings(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHostState) {
+    var background by remember { mutableStateOf(vm.backgroundEnabled) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text(stringResource(R.string.scale_nav_settings), style = MaterialTheme.typography.displayLarge)
+        SettingsSection(stringResource(R.string.appearance_section)) { AppearanceSettings() }
+        SettingsSection(stringResource(R.string.scale_settings_measurement)) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.scale_settings_background), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.scale_settings_background_hint), style = MaterialTheme.typography.bodySmall, color = Dim)
+                }
+                Switch(checked = background, onCheckedChange = { enabled ->
+                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    background = enabled
+                    vm.setBackground(enabled)
+                })
+            }
+        }
+        SettingsSection(stringResource(R.string.scale_settings_profile)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ProfileEditor(ui, vm, snackbar)
+                Text(stringResource(R.string.scale_body_composition_availability), style = MaterialTheme.typography.bodySmall, color = Dim)
+            }
+        }
     }
 }
 
@@ -315,7 +358,7 @@ private fun ProfileEditor(ui: UiState, vm: ScaleViewModel, snackbar: SnackbarHos
                     onClick = {
                         vm.updateProfile(draft)
                         editing = false
-                        scope.launch { snackbar.showSnackbar("已保存用户档案，历史体成分已按新档案重算") }
+                        scope.launch { snackbar.showSnackbar("已保存用户档案") }
                     },
                     modifier = Modifier.weight(1f),
                 ) { Text("保存") }
@@ -390,7 +433,7 @@ private fun HistoryTab(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("共 ${ui.history.size} 条 · 点击查看详情", color = Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
             IconButton(onClick = onExport) {
-                Icon(Icons.Filled.FileDownload, contentDescription = "导出JSON", tint = Accent)
+                Icon(Icons.Outlined.FileDownload, contentDescription = "导出JSON", tint = Accent)
             }
             OutlinedButton(onClick = { vm.clearHistory() }) { Text("清空") }
         }
@@ -457,7 +500,7 @@ private fun HistoryTab(
                                     Spacer(Modifier.width(6.dp))
                                     Text("同步中…", fontSize = 12.sp)
                                 } else {
-                                    Icon(Icons.Filled.FavoriteBorder, contentDescription = null, tint = Accent)
+                                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Accent)
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         if (m.hcSynced) "已同步到 Health Connect" else "同步到 Health Connect",
@@ -468,7 +511,7 @@ private fun HistoryTab(
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { pendingDelete = m }) {
                                 Icon(
-                                    Icons.Filled.Delete,
+                                    Icons.Outlined.Delete,
                                     contentDescription = "删除",
                                     tint = MaterialTheme.colorScheme.error,
                                 )

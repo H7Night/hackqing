@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scale_settings_measurement">测量</string>
+    <string name="scale_settings_background">后台自动接收</string>
+    <string name="scale_settings_background_hint">在后台自动重连并接收测量数据。</string>
+    <string name="scale_settings_profile">秤端用户档案</string>
+    <string name="appearance_section">外观</string>
+    <string name="appearance_title">主题</string>
+    <string name="appearance_summary">%1$s · %2$s</string>
+    <string name="appearance_mode">主题模式</string>
+    <string name="appearance_palette">配色风格</string>
+    <string name="appearance_system">跟随系统</string>
+    <string name="appearance_light">浅色</string>
+    <string name="appearance_dark">深色</string>
+    <string name="appearance_dynamic">动态取色</string>
+    <string name="appearance_tidal">潮汐蓝</string>
+    <string name="appearance_emerald">翡翠绿</string>
+    <string name="appearance_amber">琥珀黄</string>
+    <string name="appearance_strawberry">草莓粉</string>
+    <string name="appearance_lavender">薰衣草紫</string>
+    <string name="appearance_done">完成</string>
+    <string name="appearance_back">返回</string>
+    <string name="scale_nav_measure">测量</string>
+    <string name="scale_nav_trends">趋势</string>
+    <string name="scale_nav_history">历史</string>
+    <string name="scale_nav_debug">调试</string>
+    <string name="scale_nav_settings">设置</string>
+    <string name="scale_body_composition_availability">新记录保存秤直接上报的数据。已保存的体成分仍可在历史记录中查看。</string>
+</resources>
