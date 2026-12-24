@@ -7,6 +7,14 @@ plugins {
 }
 
 android {
+    signingConfigs.getByName("debug").apply {
+        storeFile = rootProject.file("dev-signing/shared-dev.p12")
+        storeType = "PKCS12"
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+    }
+
     namespace = "com.hackqing.scale"
     compileSdk = 36
 
