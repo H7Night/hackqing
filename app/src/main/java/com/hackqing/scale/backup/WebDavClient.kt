@@ -8,7 +8,7 @@ import java.util.Base64
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 
-internal const val NAS_WEBDAV_URL = "https://192.168.50.29:8443/"
+internal const val NAS_WEBDAV_URL = "https://192.168.50.29:8443/hackqing/"
 
 internal class WebDavDestination(address: String, username: String, password: String) {
     private val directory = try {
