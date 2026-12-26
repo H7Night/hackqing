@@ -28,6 +28,7 @@ android {
     namespace = "com.hackqing.scale"
     compileSdk = 36
 
+    bundle { language { enableSplit = false } }
     defaultConfig {
         applicationId = "com.hackqing.scale"
         minSdk = 26

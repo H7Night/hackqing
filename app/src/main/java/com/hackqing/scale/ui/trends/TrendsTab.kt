@@ -144,8 +144,8 @@ private fun CombinedTrend(
         val drawable = series.filter { it.second.size >= 2 }
 
         when {
-            selected.isEmpty() -> EmptyHint("请选择要对比的指标")
-            drawable.isEmpty() -> EmptyHint("所选指标在范围内数据不足（至少 2 个时间点）")
+            selected.isEmpty() -> EmptyHint(stringResource(R.string.scale_trend_select_metrics))
+            drawable.isEmpty() -> EmptyHint(stringResource(R.string.scale_trend_range_needs_readings))
             else -> {
                 val normalize = drawable.size > 1
                 FlowRow(
@@ -188,7 +188,7 @@ private fun IndividualTrends(history: List<ScaleMeasurement>, rangeDays: Int?) {
     }
 
     if (items.isEmpty()) {
-        EmptyHint("范围内暂无可用指标数据")
+        EmptyHint(stringResource(R.string.scale_trend_range_empty))
         return
     }
 
@@ -290,7 +290,7 @@ private fun LineChart(
     if (all.size < 2 || distinctTimes < 2) {
         Box(modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
             Text(
-                "数据不足（至少 2 个时间点）",
+                stringResource(R.string.scale_trend_needs_readings),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

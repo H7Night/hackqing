@@ -41,6 +41,10 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.hackqing.scale.ui.theme.languageContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

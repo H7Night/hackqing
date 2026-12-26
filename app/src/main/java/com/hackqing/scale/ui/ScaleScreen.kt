@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -83,6 +85,7 @@ import com.hackqing.scale.data.UiState
 import com.hackqing.scale.model.ScaleMeasurement
 import com.hackqing.scale.model.UserProfile
 import com.hackqing.scale.ui.theme.AppearanceSettings
+import com.hackqing.scale.ui.theme.SettingsAction
 import com.hackqing.scale.ui.theme.SettingsSection
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -130,7 +133,7 @@ fun ScaleScreen(vm: ScaleViewModel) {
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) vm.exportJson(uri) { ok ->
-            scope.launch { snackbar.showSnackbar(if (ok) "已导出 JSON" else "导出失败") }
+            scope.launch { snackbar.showSnackbar(if (ok) context.getString(R.string.scale_export_success) else context.getString(R.string.scale_export_failure)) }
         }
     }
 
@@ -151,7 +154,7 @@ fun ScaleScreen(vm: ScaleViewModel) {
                 }
             } else {
                 syncingIds = syncingIds - target.id
-                scope.launch { snackbar.showSnackbar("未授予 Health Connect 权限，未同步") }
+                scope.launch { snackbar.showSnackbar(context.getString(R.string.scale_hc_permission_denied)) }
             }
         }
     }
@@ -325,7 +328,7 @@ private fun MeasureTab(ui: UiState, vm: ScaleViewModel) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            d.name.ifBlank { "(无名)" } + if (vm.isLikelyScale(d)) "  · 云麦秤" else "",
+                            d.name.ifBlank { stringResource(R.string.scale_device_unnamed) } + if (vm.isLikelyScale(d)) stringResource(R.string.scale_device_yunmai_suffix) else "",
                             color = if (vm.isLikelyScale(d)) Accent else MaterialTheme.colorScheme.onSurface,
                             fontSize = 15.sp,
                         )
@@ -347,6 +350,7 @@ private fun ScaleSettings(
     onWebDav: () -> Unit,
     onDiagnostics: () -> Unit,
 ) {
+    var profileOpen by rememberSaveable { mutableStateOf(false) }
     var background by remember { mutableStateOf(vm.backgroundEnabled) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -354,42 +358,45 @@ private fun ScaleSettings(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        SettingsSection(stringResource(R.string.appearance_section)) { AppearanceSettings() }
         SettingsSection(stringResource(R.string.scale_settings_measurement)) {
             Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.scale_settings_background), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.scale_settings_background_hint), style = MaterialTheme.typography.bodySmall, color = Dim)
-                }
-                Switch(checked = background, onCheckedChange = { enabled ->
+                Modifier.fillMaxWidth().toggleable(background, role = Role.Switch) { enabled ->
                     if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                     background = enabled
                     vm.setBackground(enabled)
-                })
+                }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.scale_settings_background), style = MaterialTheme.typography.bodyLarge)
+                }
+                Switch(checked = background, onCheckedChange = null)
             }
         }
         SettingsSection(stringResource(R.string.scale_settings_profile)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProfileEditor(ui, vm, snackbar)
-                Text(stringResource(R.string.scale_body_composition_availability), style = MaterialTheme.typography.bodySmall, color = Dim)
-            }
+            SettingsAction(stringResource(R.string.scale_settings_profile)) { profileOpen = true }
         }
         SettingsSection(stringResource(R.string.scale_tools)) {
-            TextButton(onClick = onWebDav, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.webdav_title))
-            }
+            SettingsAction(stringResource(R.string.webdav_title), action = onWebDav)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            TextButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.scale_nav_debug))
-            }
+            SettingsAction(stringResource(R.string.scale_nav_debug), action = onDiagnostics)
         }
+        SettingsSection(stringResource(R.string.appearance_section)) { AppearanceSettings() }
     }
+    if (profileOpen) {
+        AlertDialog(
+            onDismissRequest = { profileOpen = false },
+            title = { Text(stringResource(R.string.scale_settings_profile)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { ProfileEditor(ui, vm, snackbar) } },
+            confirmButton = {
+                TextButton(onClick = { profileOpen = false }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+    }
+
 }
 
 @Composable
@@ -501,6 +508,7 @@ private fun HistoryTab(
     onExport: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<ScaleMeasurement?>(null) }
     var detail by remember { mutableStateOf<ScaleMeasurement?>(null) }
     val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
@@ -569,7 +577,7 @@ private fun HistoryTab(
                                     enabled = !syncing,
                                     onClick = {
                                         if (!vm.healthConnect.isAvailable) {
-                                            scope.launch { snackbar.showSnackbar("未安装/不支持 Health Connect") }
+                                            scope.launch { snackbar.showSnackbar(context.getString(R.string.scale_hc_unavailable)) }
                                         } else {
                                             onSyncHc(m)
                                         }
@@ -582,12 +590,12 @@ private fun HistoryTab(
                                             color = Accent,
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text("同步中…", fontSize = 12.sp)
+                                        Text(stringResource(R.string.scale_hc_syncing), fontSize = 12.sp)
                                     } else {
                                         Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Accent)
                                         Spacer(Modifier.width(4.dp))
                                         Text(
-                                            if (m.hcSynced) "已同步到 Health Connect" else "同步到 Health Connect",
+                                            if (m.hcSynced) stringResource(R.string.scale_hc_synced) else stringResource(R.string.scale_hc_sync),
                                             fontSize = 12.sp,
                                         )
                                     }
@@ -596,7 +604,7 @@ private fun HistoryTab(
                                 IconButton(onClick = { pendingDelete = m }) {
                                     Icon(
                                         Icons.Outlined.Delete,
-                                        contentDescription = "删除",
+                                        contentDescription = stringResource(R.string.scale_record_delete),
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                 }
@@ -629,9 +637,9 @@ private fun HistoryTab(
     detail?.let { m ->
         AlertDialog(
             onDismissRequest = { detail = null },
-            title = { Text("记录详情") },
+            title = { Text(stringResource(R.string.scale_record_details)) },
             text = { MeasurementDetail(m) },
-            confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text(stringResource(R.string.scale_record_close)) } },
         )
     }
 
@@ -639,7 +647,7 @@ private fun HistoryTab(
     pendingDelete?.let { m ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("删除记录") },
+            title = { Text(stringResource(R.string.scale_record_delete_title)) },
             text = {
                 Column {
                     Text(
@@ -649,9 +657,9 @@ private fun HistoryTab(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (m.hcSynced) {
-                            "该记录已同步到 Health Connect。是否同时删除 Health Connect 中的数据？"
+                            stringResource(R.string.scale_record_delete_hc_question)
                         } else {
-                            "此操作不可撤销。"
+                            stringResource(R.string.scale_record_delete_warning)
                         },
                         color = Dim, fontSize = 13.sp,
                     )
@@ -665,14 +673,14 @@ private fun HistoryTab(
                                 scope.launch { snackbar.showSnackbar(msg) }
                             }
                             pendingDelete = null
-                        }) { Text("仅删本地") }
+                        }) { Text(stringResource(R.string.scale_record_delete_local)) }
                         Spacer(Modifier.width(4.dp))
                         TextButton(onClick = {
                             vm.deleteMeasurement(m, alsoDeleteHc = true) { msg ->
                                 scope.launch { snackbar.showSnackbar(msg) }
                             }
                             pendingDelete = null
-                        }) { Text("同时删 HC", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.scale_record_delete_hc), color = MaterialTheme.colorScheme.error) }
                     }
                 } else {
                     TextButton(onClick = {
@@ -680,11 +688,11 @@ private fun HistoryTab(
                             scope.launch { snackbar.showSnackbar(msg) }
                         }
                         pendingDelete = null
-                    }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                    }) { Text(stringResource(R.string.scale_record_delete), color = MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.scale_record_cancel)) }
             },
         )
     }
@@ -694,29 +702,29 @@ private fun HistoryTab(
 private fun MeasurementDetail(m: ScaleMeasurement) {
     val fmtFull = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
     Column {
-        DetailRow("时间", fmtFull.format(Date(m.timeMillis)))
-        DetailRow("体重", String.format(Locale.US, "%.2f kg", m.weightKg))
-        m.bodyFatPercent?.let { DetailRow("体脂率", String.format(Locale.US, "%.1f %%", it)) }
-        m.resistance?.let { DetailRow("阻抗", it.toString()) }
-        m.heartRate?.let { DetailRow("心率", "$it bpm") }
-        m.userId?.let { DetailRow("秤用户 ID", it.toString()) }
+        DetailRow(stringResource(R.string.scale_record_time), fmtFull.format(Date(m.timeMillis)))
+        DetailRow(stringResource(R.string.scale_metric_weight), String.format(Locale.US, "%.2f kg", m.weightKg))
+        m.bodyFatPercent?.let { DetailRow(stringResource(R.string.scale_metric_fat), String.format(Locale.US, "%.1f %%", it)) }
+        m.resistance?.let { DetailRow(stringResource(R.string.scale_metric_impedance), it.toString()) }
+        m.heartRate?.let { DetailRow(stringResource(R.string.scale_metric_heart_rate), "$it bpm") }
+        m.userId?.let { DetailRow(stringResource(R.string.scale_record_scale_user), it.toString()) }
         m.composition?.let { c ->
             Spacer(Modifier.height(4.dp))
-            Text("体成分", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.scale_metric_composition), color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             DetailRow("BMI", String.format(Locale.US, "%.1f", c.bmi))
-            DetailRow("体脂率", String.format(Locale.US, "%.1f %%", c.fatPercent))
-            DetailRow("肌肉率", String.format(Locale.US, "%.1f %%", c.musclePercent))
-            DetailRow("水分率", String.format(Locale.US, "%.1f %%", c.waterPercent))
-            DetailRow("蛋白质率", String.format(Locale.US, "%.1f %%", c.proteinPercent))
-            DetailRow("骨量", String.format(Locale.US, "%.2f kg", c.boneKg))
-            DetailRow("内脏脂肪", c.visceralFat.toString())
-            DetailRow("基础代谢", String.format(Locale.US, "%.0f kcal", c.bmr))
-            DetailRow("体年龄", "${c.bodyAge} 岁")
-            DetailRow("去脂体重", String.format(Locale.US, "%.2f kg", c.leanBodyMassKg))
-            DetailRow("脂肪重量", String.format(Locale.US, "%.2f kg", c.fatMassKg))
+            DetailRow(stringResource(R.string.scale_metric_fat), String.format(Locale.US, "%.1f %%", c.fatPercent))
+            DetailRow(stringResource(R.string.scale_metric_muscle), String.format(Locale.US, "%.1f %%", c.musclePercent))
+            DetailRow(stringResource(R.string.scale_metric_water), String.format(Locale.US, "%.1f %%", c.waterPercent))
+            DetailRow(stringResource(R.string.scale_metric_protein), String.format(Locale.US, "%.1f %%", c.proteinPercent))
+            DetailRow(stringResource(R.string.scale_metric_bone), String.format(Locale.US, "%.2f kg", c.boneKg))
+            DetailRow(stringResource(R.string.scale_metric_visceral), c.visceralFat.toString())
+            DetailRow(stringResource(R.string.scale_metric_bmr), String.format(Locale.US, "%.0f kcal", c.bmr))
+            DetailRow(stringResource(R.string.scale_metric_age), "${c.bodyAge} 岁")
+            DetailRow(stringResource(R.string.scale_metric_lean_mass), String.format(Locale.US, "%.2f kg", c.leanBodyMassKg))
+            DetailRow(stringResource(R.string.scale_metric_fat_mass), String.format(Locale.US, "%.2f kg", c.fatMassKg))
         }
-        DetailRow("协议版本", "0x" + Integer.toHexString(m.protoVersion).uppercase(Locale.US) + " (${m.protoVersion})")
-        DetailRow("原始帧", m.rawHex)
+        DetailRow(stringResource(R.string.scale_record_protocol), "0x" + Integer.toHexString(m.protoVersion).uppercase(Locale.US) + " (${m.protoVersion})")
+        DetailRow(stringResource(R.string.scale_record_raw_frame), m.rawHex)
     }
 }
 
@@ -735,13 +743,13 @@ private fun DebugTab(ui: UiState, vm: ScaleViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = hex, onValueChange = { hex = it },
-                label = { Text("手动发送 HEX", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.scale_debug_hex_label), fontSize = 11.sp) },
                 singleLine = true, modifier = Modifier.weight(1f),
             )
-            Button(onClick = { vm.sendHex(hex) }) { Text("发送") }
+            Button(onClick = { vm.sendHex(hex) }) { Text(stringResource(R.string.scale_debug_send)) }
         }
         Spacer(Modifier.height(8.dp))
-        Text("原始日志", color = Dim, fontSize = 12.sp)
+        Text(stringResource(R.string.scale_debug_logs), color = Dim, fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.small)) {
             LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {

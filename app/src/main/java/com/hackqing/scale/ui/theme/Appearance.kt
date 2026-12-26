@@ -173,6 +173,7 @@ private enum class Page { Theme, Mode, Palette }
 
 @Composable
 fun AppearanceSettings() {
+    LanguageSettings()
     val appearance = LocalAppearance.current ?: return
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     SettingsLink(

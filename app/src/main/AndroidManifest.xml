@@ -35,7 +35,7 @@
         android:name="android.hardware.bluetooth_le"
         android:required="true" />
 
-    <application
+    <application android:localeConfig="@xml/locales_config"
         android:name=".HackqingApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
