@@ -1,3 +1,6 @@
+import java.time.LocalDate
+import java.time.ZoneId
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +8,13 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+// Gradle rechecks this input when reusing the configuration cache across midnight.
+abstract class ShanghaiBuildDate : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString()
+}
+
+val buildDate = providers.of(ShanghaiBuildDate::class) {}.get()
 
 android {
     signingConfigs.getByName("debug").apply {
@@ -22,8 +32,8 @@ android {
         applicationId = "com.hackqing.scale"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionName = "v" + buildDate.replace('-', '.')
+        versionCode = buildDate.replace("-", "").toInt()
     }
 
     buildTypes {
